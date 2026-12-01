@@ -1,7 +1,7 @@
 [tools]
 
 python = "3.15.2"
-uv = "0.13.10"
+uv = "0.13.11"
 
 "pipx:build" = "latest"
 "pipx:pipenv" = "latest"
