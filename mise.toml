@@ -1,6 +1,6 @@
 [tools]
 
-python = "3.15.2"
+python = "3.15.3"
 uv = "0.13.13"
 
 "pipx:build" = "latest"
