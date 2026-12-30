@@ -261,6 +261,60 @@ class CLITestCase(unittest.TestCase):
             ])
             self.assertEqual(repository.changes(["version"]).strip(), "2.0.0")
 
+    def test_breaking_change_footer(self):
+        with Repository() as repository:
+            repository.perform([
+                EmptyCommit("initial commit"),
+                Tag("1.2.3"),
+                EmptyCommit("fix(api): Remove legacy endpoint\n\nBREAKING CHANGE: Use /v2 instead."),
+            ])
+            self.assertEqual(repository.changes(["version"]).strip(), "2.0.0")
+            self.assertEqual(repository.changes(["version", "--released"]).strip(), "1.2.3")
+            self.assertEqual(repository.changes(["notes"]), "**Fixes**\n\n- api: Remove legacy endpoint\n")
+
+    def test_breaking_change_among_other_footers(self):
+        with Repository() as repository:
+            repository.perform([
+                EmptyCommit("feat: Change the default format\n\nUse a simpler format.\n\n"
+                            "Refs #42\nBREAKING-CHANGE: The old format is no longer accepted.\n"
+                            "Convert existing files before upgrading.\nReviewed-by: Someone"),
+                EmptyCommit("fix: Update examples"),
+            ])
+            self.assertEqual(repository.changes(["version"]).strip(), "1.0.0")
+
+    def test_breaking_change_with_a_multiline_description(self):
+        with Repository() as repository:
+            repository.perform([
+                EmptyCommit("feat: Replace the configuration file\n\n"
+                            "BREAKING CHANGE: Switch to the new format.\n\n"
+                            "Run the migration tool before upgrading.\n\n"
+                            "Co-authored-by: Someone <someone@example.org>"),
+            ])
+            self.assertEqual(repository.changes(["version"]).strip(), "1.0.0")
+
+    def test_breaking_change_requires_a_footer(self):
+        with Repository() as repository:
+            repository.perform([
+                EmptyCommit("feat: Old feature\n\nBREAKING CHANGE: Old change."),
+                Tag("1.2.3"),
+                EmptyCommit("fix: Explain BREAKING CHANGE: in the help text"),
+                EmptyCommit("fix: Update help\n\nFor example, write:\nBREAKING CHANGE: An example."),
+                EmptyCommit("fix: Correct a typo\n\nbreaking change: Not uppercase."),
+                EmptyCommit("fix: Tidy output\n\nBREAKING CHANGE:"),
+            ])
+            self.assertEqual(repository.changes(["version"]).strip(), "1.2.4")
+
+    def test_breaking_change_footer_respects_ignored_types(self):
+        with Repository() as repository:
+            repository.perform([
+                EmptyCommit("initial commit"),
+                Tag("1.2.3"),
+                EmptyCommit("ci: Update build\n\nBREAKING CHANGE: New builder."),
+                EmptyCommit("wibble: Unknown type\n\nBREAKING CHANGE: Unknown change."),
+                EmptyCommit("BREAKING CHANGE: This is a subject, not a footer."),
+            ])
+            self.assertEqual(repository.changes(["version"]).strip(), "1.2.3")
+
     def test_version_released_raw_output(self):
         with Repository() as repository:
             repository.perform([
