@@ -549,13 +549,13 @@ def load_history(path, prefix=None):
     return history
 
 
-def run(command, dry_run=False):
+def run(command, dry_run=False, separator="\n"):
     if dry_run:
         logging.info(command)
         return []
     result = subprocess.run(command, capture_output=True)
     result.check_returncode()
-    lines = result.stdout.decode("utf-8").strip().split("\n")
+    lines = result.stdout.decode("utf-8").strip().split(separator)
     return lines
 
 
@@ -601,20 +601,34 @@ def get_commits(scope=None):
         versions[sha] = versions_from_tags(sha_tags, prefix=scope)
 
     results = []
-    command = ["git", "log", "--pretty=format:%H:%s"]
+    # Keep Git's subject formatting for release notes. Bodies can span multiple
+    # lines, so separate commits with NUL instead of a newline.
+    command = ["git", "log", "-z", "--pretty=format:%H:%s%n%b"]
     try:
-        commits = run(command)
+        commits = run(command, separator="\0")
     except subprocess.CalledProcessError as e:
         logging.error(e.stderr.decode("utf-8"))
         exit(1)
     for c in commits:
         sha, message = c.split(":", 1)
-        commit = Commit(sha, parse_message(message), tags[sha], versions[sha])
+        subject, _, body = message.partition("\n")
+        commit = Commit(sha, parse_message(subject, body), tags[sha], versions[sha])
         results.append(commit)
     return results
 
 
-def parse_message(message):
+def has_breaking_change_footer(body):
+    # Footers start a paragraph, possibly with another token such as "Refs #42".
+    # Their values can span paragraphs, so the last paragraph alone isn't enough.
+    for paragraph in re.split(r"\n(?:[ \t\r]*\n)+", body):
+        if not re.match(r"(?:[\w-]+|BREAKING CHANGE)(?:: | #)", paragraph):
+            continue
+        if re.search(r"^BREAKING[ -]CHANGE: [ \t]*\S", paragraph, re.MULTILINE):
+            return True
+    return False
+
+
+def parse_message(message, body=""):
     cc_parser = re.compile(r"^(.+?)(\((.+?)\))?(\!)?:(.+)$")
     match = cc_parser.match(message)
     if match is not None:
@@ -622,7 +636,7 @@ def parse_message(message):
         try:
             return Message(type=Type(cc_type),
                            scope=cc_scope,
-                           breaking_change=(cc_break == "!"),
+                           breaking_change=(cc_break == "!" or has_breaking_change_footer(body)),
                            description=cc_description.strip())
         except ValueError:
             pass
